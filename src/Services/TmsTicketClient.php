@@ -3,6 +3,8 @@
 namespace Tms\FilamentTickets\Services;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tms\FilamentTickets\Exceptions\TicketSubmissionException;
@@ -26,6 +28,75 @@ class TmsTicketClient
      */
     public function submit(array $payload, string $idempotencyKey): array
     {
+        $response = $this->send(
+            fn (PendingRequest $request, string $baseUrl) => $request
+                ->withHeaders(['Idempotency-Key' => $idempotencyKey])
+                ->post($baseUrl.'/api/v1/tickets', $payload),
+        );
+
+        return [
+            'ticket_number' => (string) $response->json('ticket_number'),
+            'tracking_url' => $response->json('tracking_url'),
+            'created' => $response->status() === 202,
+        ];
+    }
+
+    /**
+     * @return array{data: array<int, array<string, mixed>>, current_page: int, last_page: int, total: int}
+     *
+     * @throws TicketSubmissionException
+     */
+    public function listTickets(string $userId, int $page = 1): array
+    {
+        $response = $this->send(
+            fn (PendingRequest $request, string $baseUrl) => $request
+                ->get($baseUrl.'/api/v1/source/tickets', ['user_id' => $userId, 'page' => $page]),
+        );
+
+        return [
+            'data' => $response->json('data') ?? [],
+            'current_page' => (int) $response->json('current_page'),
+            'last_page' => (int) $response->json('last_page'),
+            'total' => (int) $response->json('total'),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws TicketSubmissionException
+     */
+    public function showTicket(string $ticketNumber, string $userId): array
+    {
+        $response = $this->send(
+            fn (PendingRequest $request, string $baseUrl) => $request
+                ->get($baseUrl.'/api/v1/source/tickets/'.rawurlencode($ticketNumber), ['user_id' => $userId]),
+        );
+
+        return $response->json() ?? [];
+    }
+
+    /**
+     * @throws TicketSubmissionException
+     */
+    public function replyToTicket(string $ticketNumber, string $userId, string $body): void
+    {
+        $this->send(
+            fn (PendingRequest $request, string $baseUrl) => $request
+                ->post($baseUrl.'/api/v1/source/tickets/'.rawurlencode($ticketNumber).'/comments', [
+                    'user_id' => $userId,
+                    'body' => $body,
+                ]),
+        );
+    }
+
+    /**
+     * @param  callable(PendingRequest, string): Response  $perform
+     *
+     * @throws TicketSubmissionException
+     */
+    private function send(callable $perform): Response
+    {
         $baseUrl = rtrim((string) config('tms-tickets.url'), '/');
         $token = (string) config('tms-tickets.token');
 
@@ -33,23 +104,19 @@ class TmsTicketClient
             throw new TicketSubmissionException(__('tms-tickets::tickets.errors.not_configured'));
         }
 
+        $request = Http::withToken($token)
+            ->acceptJson()
+            ->asJson()
+            ->timeout((int) config('tms-tickets.timeout', 10));
+
         try {
-            $response = Http::withToken($token)
-                ->acceptJson()
-                ->asJson()
-                ->withHeaders(['Idempotency-Key' => $idempotencyKey])
-                ->timeout((int) config('tms-tickets.timeout', 10))
-                ->post($baseUrl.'/api/v1/tickets', $payload);
+            $response = $perform($request, $baseUrl);
         } catch (ConnectionException) {
             throw new TicketSubmissionException(__('tms-tickets::tickets.errors.unreachable'));
         }
 
         if ($response->successful()) {
-            return [
-                'ticket_number' => (string) $response->json('ticket_number'),
-                'tracking_url' => $response->json('tracking_url'),
-                'created' => $response->status() === 202,
-            ];
+            return $response;
         }
 
         throw $this->translateFailure($response->status(), $response->json('errors') ?? []);

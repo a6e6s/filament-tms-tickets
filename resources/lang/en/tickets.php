@@ -61,4 +61,46 @@ return [
         'total_too_large' => 'Screenshots together must be 3.5 MB or smaller.',
         'capture_failed' => 'The selected area could not be captured. Try another element.',
     ],
+
+    'tabs' => [
+        'new' => 'New ticket',
+        'mine' => 'My tickets',
+    ],
+
+    'my_tickets' => [
+        'empty' => 'You have not submitted any tickets yet.',
+        'open' => 'Open',
+        'back' => 'Back to my tickets',
+        'previous' => 'Previous',
+        'next' => 'Next',
+        'page' => 'Page :current of :last',
+        'updated' => 'Updated :time',
+        'support' => 'Support',
+        'you' => 'You',
+        'no_comments' => 'No public comments yet.',
+        'reply_label' => 'Add a reply',
+        'comments_count' => ':count public comments',
+        'reply_placeholder' => 'Type your message here...',
+        'cancel' => 'Cancel',
+        'table' => [
+            'ticket' => 'Ticket',
+            'title' => 'Title',
+            'status' => 'Status',
+            'updated' => 'Updated',
+            'actions' => 'Actions',
+        ],
+        'reply_send' => 'Send reply',
+        'reply_sent' => 'Your reply was sent.',
+        'reply_required' => 'Please write a reply before sending.',
+        'reply_closed' => 'This ticket is closed. Replies are no longer accepted.',
+    ],
+
+    'statuses' => [
+        'open' => 'Open',
+        'triaged' => 'Triaged',
+        'pushed_to_pms' => 'In progress',
+        'in_progress' => 'In progress',
+        'resolved' => 'Resolved',
+        'closed' => 'Closed',
+    ],
 ];

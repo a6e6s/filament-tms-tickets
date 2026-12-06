@@ -62,3 +62,45 @@ it('refuses to send when the TMS url or token is missing', function () {
 
     Http::assertNothingSent();
 });
+
+it('lists the signed-in user tickets with the user_id query parameter', function () {
+    Http::fake(['tms.test/api/v1/source/tickets*' => Http::response([
+        'data' => [['ticket_number' => 'TKT-1', 'title' => 'Broken button', 'status' => 'closed']],
+        'current_page' => 1,
+        'last_page' => 2,
+        'total' => 21,
+    ], 200)]);
+
+    $result = app(TmsTicketClient::class)->listTickets('42', 1);
+
+    expect($result)->toMatchArray(['current_page' => 1, 'last_page' => 2, 'total' => 21])
+        ->and($result['data'][0]['ticket_number'])->toBe('TKT-1');
+
+    Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-token')
+        && $request['user_id'] === '42'
+        && $request['page'] === 1);
+});
+
+it('shows a ticket and posts a reply scoped to the user', function () {
+    Http::fake([
+        'tms.test/api/v1/source/tickets/TKT-1?*' => Http::response(['ticket_number' => 'TKT-1', 'comments' => []], 200),
+        'tms.test/api/v1/source/tickets/TKT-1/comments' => Http::response(['status' => 'queued'], 202),
+    ]);
+
+    $client = app(TmsTicketClient::class);
+
+    expect($client->showTicket('TKT-1', '42'))->toMatchArray(['ticket_number' => 'TKT-1']);
+
+    $client->replyToTicket('TKT-1', '42', 'Still broken');
+
+    Http::assertSent(fn ($request) => $request->method() === 'POST'
+        && $request['user_id'] === '42'
+        && $request['body'] === 'Still broken');
+});
+
+it('maps a 404 on another user ticket to a friendly error', function () {
+    Http::fake(['tms.test/*' => Http::response(['title' => 'Not Found'], 404)]);
+
+    expect(fn () => app(TmsTicketClient::class)->showTicket('TKT-9', '42'))
+        ->toThrow(TicketSubmissionException::class, __('tms-tickets::tickets.errors.generic', ['status' => 404]));
+});

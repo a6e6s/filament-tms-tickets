@@ -12,9 +12,14 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Livewire;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Tms\FilamentTickets\Exceptions\TicketSubmissionException;
+use Tms\FilamentTickets\Livewire\CreateTicketButton;
+use Tms\FilamentTickets\Livewire\MyTickets;
 use Tms\FilamentTickets\Services\ScreenshotEncoder;
 use Tms\FilamentTickets\Services\TicketContext;
 use Tms\FilamentTickets\Services\TmsTicketClient;
@@ -28,8 +33,36 @@ class CreateTicketAction
             ->icon('heroicon-o-ticket')
             ->modalHeading(__('tms-tickets::tickets.heading'))
             ->modalSubmitActionLabel(__('tms-tickets::tickets.submit'))
-            ->modalWidth(Width::TwoExtraLarge)
+            ->modalWidth(Width::FourExtraLarge)
+            ->mountUsing(function (CreateTicketButton $livewire): void {
+                $livewire->supportTab = 'new';
+            })
+            ->modalSubmitAction(fn (Action $action, CreateTicketButton $livewire): Action => $action
+                ->hidden($livewire->supportTab !== 'new'))
             ->schema([
+                Tabs::make('support')
+                    ->livewireProperty('supportTab')
+                    ->tabs([
+                        // Filament keys tabs by their array key, so the keys must be set here.
+                        'new' => Tab::make(__('tms-tickets::tickets.tabs.new'))
+                            ->schema(self::newTicketFields()),
+                        'mine' => Tab::make(__('tms-tickets::tickets.tabs.mine'))
+                            ->schema([
+                                Livewire::make(MyTickets::class),
+                            ]),
+                    ]),
+            ])
+            ->action(function (array $data, Action $action): void {
+                self::submit($data, $action);
+            });
+    }
+
+    /**
+     * @return array<int, \Filament\Schemas\Components\Component>
+     */
+    private static function newTicketFields(): array
+    {
+        return [
                 TextInput::make('title')
                     ->label(__('tms-tickets::tickets.fields.title'))
                     ->required()
@@ -88,9 +121,15 @@ class CreateTicketAction
                     ]),
                 Hidden::make('idempotency_key')
                     ->default(fn (): string => TmsTicketClient::newIdempotencyKey()),
-            ])
-            ->action(function (array $data, Action $action): void {
-                $user = auth()->user();
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private static function submit(array $data, Action $action): void
+    {
+        $user = auth()->user();
                 $mode = (string) ($data['screenshot_mode'] ?? 'none');
 
                 $payload = [
@@ -122,7 +161,8 @@ class CreateTicketAction
                         $payload['screenshots'] = $encoded;
                     }
 
-                    $result = app(TmsTicketClient::class)->submit($payload, (string) $data['idempotency_key']);
+                    $idempotencyKey = (string) ($data['idempotency_key'] ?? '') ?: TmsTicketClient::newIdempotencyKey();
+                    $result = app(TmsTicketClient::class)->submit($payload, $idempotencyKey);
                 } catch (TicketSubmissionException $exception) {
                     $body = collect($exception->fieldErrors)->flatten()->implode(' ') ?: $exception->getMessage();
 
@@ -140,7 +180,6 @@ class CreateTicketAction
                     ->title(__('tms-tickets::tickets.success.title'))
                     ->body(__('tms-tickets::tickets.success.body', ['number' => $result['ticket_number']]))
                     ->send();
-            });
     }
 
     /**

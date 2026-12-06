@@ -16,9 +16,19 @@ const TMS_TEST_CAPTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB
 it('mounts the create ticket action with the screenshot options', function () {
     Livewire::test(CreateTicketButton::class)
         ->call('mountAction', 'createTicket')
-        ->assertSchemaComponentExists('screenshot_mode')
-        ->assertSchemaComponentExists('element_captures')
-        ->assertSchemaComponentExists('screenshots');
+        ->assertSchemaComponentExists('new.screenshot_mode')
+        ->assertSchemaComponentExists('new.element_captures')
+        ->assertSchemaComponentExists('new.screenshots');
+});
+
+it('shows the submit button only on the new ticket tab', function () {
+    Livewire::test(CreateTicketButton::class)
+        ->call('mountAction', 'createTicket')
+        ->assertActionVisible('submit')
+        ->set('supportTab', 'mine')
+        ->assertActionHidden('submit')
+        ->set('supportTab', 'new')
+        ->assertActionVisible('submit');
 });
 
 it('submits the form to the TMS and reports the ticket number', function () {

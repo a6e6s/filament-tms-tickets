@@ -15,55 +15,56 @@
         return node.id === OVERLAY_ID || node.classList?.contains('tms-tickets-highlight') || node.matches?.(MODAL_SELECTOR);
     }
 
-    // A broken, lazy or cross-origin image makes the SVG rasteriser fail for the whole element.
-    function isUnusableImage(node) {
-        return node.tagName === 'IMG'
-            && (! node.complete || node.naturalWidth === 0 || new URL(node.src, window.location.href).origin !== window.location.origin);
+    const RENDER_TIMEOUT_MS = 30000;
+
+    // Each attempt excludes more images and SVGs; the second one is the fallback if the first fails.
+    const CAPTURE_ATTEMPTS = [
+        { exclude: isOwnNode },
+        { exclude: (node) => isOwnNode(node) || node.tagName === 'IMG' || node.tagName === 'svg' || node.tagName === 'SVG' },
+    ];
+
+    // Matches a trailing alpha in rgb()/rgba()/oklab()/oklch() strings, e.g. ", 0.5)" or "/ 0.05)".
+    const ALPHA = /[,/]\s*([\d.]+)\s*\)$/;
+
+    function isOpaque(color) {
+        if (color === 'transparent') {
+            return false;
+        }
+
+        const alpha = color.match(ALPHA);
+
+        return ! alpha || Number(alpha[1]) >= 1;
     }
 
-    function isAnyImage(node) {
-        return node.tagName === 'IMG';
-    }
-
-    // The SVG serializer rejects attribute names that are not valid XML (wire:*, x-on:*, :class, @click).
-    // Stripping them from the live DOM would make Livewire reinitialise components, so this only runs on a copy.
-    const VALID_XML_ATTR = /^((xlink|xml|xmlns):)?[A-Za-z_][\w.-]*$/;
-
-    // Alpine removes x-cloak only from live nodes; the copy would stay hidden by [x-cloak]{display:none}.
-    function stripInvalidAttributes(root) {
-        for (const el of [root, ...root.querySelectorAll('*')]) {
-            el.removeAttribute('x-cloak');
-
-            for (const attr of [...el.attributes]) {
-                if (! VALID_XML_ATTR.test(attr.name)) {
-                    el.removeAttribute(attr.name);
-                }
+    // Dark themes use light text over translucent or transparent rows, so the backdrop must match the visible card.
+    function backdropColor(target) {
+        for (let node = target; node; node = node.parentElement) {
+            const color = getComputedStyle(node).backgroundColor;
+            if (isOpaque(color) && color !== 'rgba(0, 0, 0, 0)') {
+                return color;
             }
         }
+
+        return '#ffffff';
     }
 
-    async function render(target, skipImage) {
-        const rect = target.getBoundingClientRect();
-        const box = document.createElement('div');
-        // Chrome paints nothing for off-screen content, so the box stays on-screen behind the page.
-        box.style.cssText = `position:fixed;left:0;top:0;z-index:-9999;pointer-events:none;width:${rect.width}px;height:${rect.height}px;overflow:hidden;background:#ffffff;`;
+    // SnapDOM reads the live element's computed styles, so modern colours (oklch, color-mix) need no conversion.
+    async function render(target, exclude) {
+        const rendering = window.snapdom.toCanvas(target, {
+            scale: 1,
+            backgroundColor: backdropColor(target),
+            exclude,
+        });
 
-        const copy = target.cloneNode(true);
-        copy.style.margin = '0';
-        stripInvalidAttributes(copy);
-
-        box.append(copy);
-        document.body.append(box);
+        let timer;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('TMS Tickets: capture timed out.')), RENDER_TIMEOUT_MS);
+        });
 
         try {
-            return await window.htmlToImage.toCanvas(box, {
-                backgroundColor: '#ffffff',
-                pixelRatio: 1,
-                skipFonts: true,
-                filter: (node) => ! isOwnNode(node) && ! skipImage(node),
-            });
+            return await Promise.race([rendering, timeout]);
         } finally {
-            box.remove();
+            clearTimeout(timer);
         }
     }
 
@@ -83,13 +84,18 @@
     }
 
     async function captureElement(target) {
-        try {
-            return toJpeg(await render(target, isUnusableImage));
-        } catch (error) {
-            console.warn('TMS Tickets: retrying capture without images.', error);
+        let lastError = null;
 
-            return toJpeg(await render(target, isAnyImage));
+        for (const attempt of CAPTURE_ATTEMPTS) {
+            try {
+                return toJpeg(await render(target, attempt.exclude));
+            } catch (error) {
+                lastError = error;
+                console.warn('TMS Tickets: capture attempt failed, retrying with fewer resources.', error);
+            }
         }
+
+        throw lastError;
     }
 
     function write(el, value) {

@@ -16,6 +16,9 @@ class CreateTicketButton extends Component implements HasActions, HasSchemas
     use InteractsWithActions;
     use InteractsWithSchemas;
 
+    /** Active tab inside the support modal: "new" or "mine". */
+    public string $supportTab = 'new';
+
     public function createTicketAction(): Action
     {
         return CreateTicketAction::make();

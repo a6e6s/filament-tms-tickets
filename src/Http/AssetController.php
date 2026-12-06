@@ -10,7 +10,7 @@ class AssetController
     // Served without a file extension: production nginx serves any *.js URL
     // straight from public/, so a .js route would return 404 there.
     private const ASSETS = [
-        'html-to-image' => 'html-to-image.js',
+        'snapdom' => 'snapdom.js',
         'screenshot' => 'screenshot.js',
     ];
 

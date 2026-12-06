@@ -117,6 +117,10 @@ The plugin also registers a plain HTML form at `/tms-tickets/report`. It does no
 3. Expected result: a success notification with a ticket number, and the ticket appears in the TMS.
 4. Screenshots are stored synchronously when the ticket is created, so no queue worker is needed for them. If a screenshot is missing from a ticket, check the TMS logs for a storage error.
 
+### My tickets tab
+
+The Support modal has a second tab, **My tickets**. It lists the signed-in user's tickets, including closed ones, and shows the public comments on each. Users can reply to a ticket from there. The tab reads from the TMS source API (`api/v1/source/tickets`), so the TMS must be updated before this plugin version is deployed. Older TMS builds will show a request error in this tab; the **New ticket** tab keeps working.
+
 ## Limits and error messages
 
 | Limit | Value | Reason |
@@ -139,7 +143,7 @@ Common failures shown to users:
 - Button missing: check `TMS_TICKETS_ENABLED`, confirm the plugin is listed in that panel's provider, and run `php artisan optimize:clear`.
 - Screenshots fail: check the file type (PNG, JPEG, WebP only) and size limits above.
 - Screenshots are captured only when the user asks for them. Opening the form stays fast; whole-page capture is not offered because it blocks the browser on large pages.
-- Captured elements use html-to-image, which approximates the page. Cross-origin images without CORS headers are skipped, and some CSS effects may not render. Use **Upload** if a capture looks wrong.
+- Captured elements use SnapDOM (vendored in `resources/js/snapdom.js`), which renders through the browser's own engine. Broken or cross-origin images are excluded on retry. Use **Upload** if a capture looks wrong.
 - Console errors not captured: they are recorded only after the plugin's script loads on the page.
 
 ## Development
